@@ -196,7 +196,7 @@ public class FenetreTheme : Form
         base.WndProc(ref m);
     }
 
-    void Redimensionner(int nouveauDpi)
+    protected virtual void Redimensionner(int nouveauDpi)
     {
         float facteur = nouveauDpi / (float)dpi;
         dpi = nouveauDpi;

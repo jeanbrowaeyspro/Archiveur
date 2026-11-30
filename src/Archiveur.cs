@@ -8,7 +8,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.IO.Pipes;
 using System.Reflection;
+using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -45,6 +48,9 @@ static class Archiveur
     {
         // Avant toute fenêtre ou tout contrôle.
         Theme.InitialiserDpi();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (s, e) => Planter(e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (s, e) => Planter(e.ExceptionObject as Exception);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         MiseAJour.SupprimerAncienExe();
@@ -60,36 +66,81 @@ static class Archiveur
         var twinCAT = new List<bool>();
         if (!ChoisirModes(arguments, quiet, dossiers, twinCAT, erreurs)) return 0;
 
-        // L'archivage tourne dans un thread ; la fenêtre de progression s'affiche toujours
-        // et se ferme dès qu'il est fini (aucun message de fin).
-        var progression = new Progression();
-        var travail = new Thread(() =>
+        if (quiet)
         {
-            for (int i = 0; i < dossiers.Count && !progression.Annule; i++)
-            {
-                progression.Demarrer(dossiers[i], i + 1, dossiers.Count);
-                progression.TwinCAT = twinCAT[i];
-                try { Zipper(dossiers[i], progression); }
-                catch (OperationCanceledException) { }
-                catch (Exception ex) { erreurs.Add(Normal(dossiers[i]) + "\n  " + ex.Message); }
-            }
-        });
-        travail.Start();
-        Thread verification = null;
-        if (!quiet)
-        {
-            verification = MiseAJour.LancerVerification();
-            Application.Run(new FenetreProgression(progression, travail));
+            // Sans fenêtre : les dossiers l'un après l'autre.
+            for (int i = 0; i < dossiers.Count; i++) Executer(new Progression(dossiers[i], twinCAT[i]), erreurs);
+            if (erreurs.Count > 0) Console.Error.WriteLine(string.Join("\n", erreurs));
+            return erreurs.Count == 0 ? 0 : 1;
         }
-        travail.Join();
+        return Interactif(dossiers, twinCAT, erreurs);
+    }
 
-        if (erreurs.Count > 0)
+    internal static string FichierErreurs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Archiveur\erreur.log");
+
+    // Exception non gérée : écrite dans erreur.log (date, pile d'appels), signalée, puis arrêt.
+    static void Planter(Exception ex)
+    {
+        try
         {
-            if (!quiet) Message("Échec de l'archivage :\n\n" + string.Join("\n\n", erreurs), MessageBoxIcon.Error);
-            else Console.Error.WriteLine(string.Join("\n", erreurs));
+            Directory.CreateDirectory(Path.GetDirectoryName(FichierErreurs));
+            File.AppendAllText(FichierErreurs, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + ex + "\r\n\r\n");
         }
-        if (!quiet) MiseAJour.Proposer(verification);
+        catch { }
+        try { Message("Erreur inattendue :\n\n" + (ex == null ? "inconnue" : ex.Message) + "\n\nDétail : " + FichierErreurs, MessageBoxIcon.Error); }
+        catch { }
+        Environment.Exit(1);
+    }
+
+    // Archivages avec fenêtre de progression : tous en parallèle, un thread par dossier. Un archivage lancé pendant
+    // qu'une fenêtre est déjà ouverte s'y ajoute (instance unique) ; la fenêtre se ferme dès que tout est fini
+    // (aucun message de fin).
+    static int Interactif(List<string> dossiers, List<bool> twinCAT, List<string> erreurs)
+    {
+        if (dossiers.Count > 0)
+        {
+            using (var instance = new InstanceUnique())
+            {
+                if (instance.Premiere || !instance.Envoyer(dossiers, twinCAT))
+                {
+                    var travaux = new List<Travail>();
+                    for (int i = 0; i < dossiers.Count; i++) travaux.Add(Lancer(dossiers[i], twinCAT[i], erreurs));
+                    var fenetre = new FenetreProgression(travaux);
+                    if (instance.Premiere) fenetre.Shown += (s, e) => instance.Ecouter(fenetre, erreurs);
+                    Thread verification = MiseAJour.LancerVerification();
+                    Application.Run(fenetre);
+                    instance.Arreter();
+                    AfficherErreurs(erreurs);
+                    MiseAJour.Proposer(verification);
+                    return erreurs.Count == 0 ? 0 : 1;
+                }
+            }
+        }
+        AfficherErreurs(erreurs);
         return erreurs.Count == 0 ? 0 : 1;
+    }
+
+    static void AfficherErreurs(List<string> erreurs)
+    {
+        lock (erreurs)
+            if (erreurs.Count > 0) Message("Échec de l'archivage :\n\n" + string.Join("\n\n", erreurs), MessageBoxIcon.Error);
+    }
+
+    // Démarre l'archivage d'un dossier dans son propre thread.
+    internal static Travail Lancer(string dossier, bool twinCAT, List<string> erreurs)
+    {
+        var progression = new Progression(dossier, twinCAT);
+        var thread = new Thread(() => Executer(progression, erreurs));
+        var travail = new Travail(progression, thread);
+        thread.Start();
+        return travail;
+    }
+
+    static void Executer(Progression progression, List<string> erreurs)
+    {
+        try { Zipper(progression.Dossier, progression); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { lock (erreurs) erreurs.Add(Normal(progression.Dossier) + "\n  " + ex.Message); }
     }
 
     // Vérifie chaque dossier et, pour une solution TwinCAT, demande le type d'archivage (optimisé sans question
@@ -195,6 +246,7 @@ static class Archiveur
                     int lus;
                     while ((lus = source.Read(tampon, 0, tampon.Length)) > 0)
                     {
+                        while (progression.Pause && !progression.Annule) Thread.Sleep(100);
                         if (progression.Annule) throw new OperationCanceledException();
                         cible.Write(tampon, 0, lus);
                         Interlocked.Add(ref progression.Fait, lus);
@@ -343,8 +395,8 @@ static class Archiveur
         return null;
     }
 
-    // Chemin sans le préfixe de forme étendue, pour un programme externe.
-    static string Normal(string chemin)
+    // Chemin sans le préfixe de forme étendue, pour un programme externe ou l'affichage.
+    internal static string Normal(string chemin)
     {
         if (chemin.StartsWith(@"\\?\UNC\")) return @"\\" + chemin.Substring(8);
         if (chemin.StartsWith(@"\\?\")) return chemin.Substring(4);
