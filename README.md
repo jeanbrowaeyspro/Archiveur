@@ -2,11 +2,12 @@
 
 Entrée "Archivage horodaté" dans le menu contextuel de l'Explorateur Windows : un clic droit sur un dossier crée à côté de lui l'archive `<dossier>_AAAAMMJJ-HHMM.zip`.
 
-- Plusieurs dossiers sélectionnés : une archive par dossier.
+- Plusieurs dossiers sélectionnés : une archive par dossier, archivages menés en parallèle.
 - Clic droit dans le fond d'un dossier ouvert : archive du dossier courant.
-- Fenêtre de progression (pourcentage aussi sur le bouton de la barre des tâches), fermée dès la fin de l'archivage, bouton Annuler.
+- Une seule fenêtre de progression pour tous les archivages en cours, comme les copies simultanées de l'Explorateur : un archivage lancé pendant qu'un autre tourne s'y ajoute. Une ligne par archivage (dossier, chemin, octets traités, fichier en cours) avec ses boutons Pause / Reprendre et Annuler. Bouton Tout annuler à partir de deux archivages (aussi par Échap ou la croix). Pourcentage moyen dans le titre et sur le bouton de la barre des tâches. La fenêtre se ferme quand tout est fini.
 - Archive écrite sous un nom temporaire puis renommée : jamais de zip incomplet en cas d'erreur ou d'annulation.
 - Deux archives dans la même minute : suffixe `_2`, `_3`…
+- Erreur inattendue : détail (date, pile d'appels) dans `%APPDATA%\Archiveur\erreur.log`.
 - Fichiers ouverts en écriture par un autre logiciel (journaux…) archivés aussi.
 - Chemins de plus de 260 caractères acceptés, sans réglage Windows (LongPathsEnabled) ni droit administrateur.
 - Aucun script PowerShell, aucun droit administrateur, aucun runtime à installer (.NET Framework 4.8, fourni avec Windows 10 et 11).
