@@ -168,7 +168,8 @@ public class FenetreTheme : Form
         base.OnHandleCreated(e);
         Theme.AppliquerCadre(Handle);
         // La mise en page suit le DPI du système ; la fenêtre peut naître sur un écran à un autre DPI.
-        dpi = (int)CurrentAutoScaleDimensions.Width;
+        // DPI du système lu sur l'écran : CurrentAutoScaleDimensions vaut 0 sans mise à l'échelle automatique.
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) dpi = (int)g.DpiX;
         try
         {
             int dpiFenetre = (int)GetDpiForWindow(Handle);
