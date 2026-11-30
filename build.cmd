@@ -10,5 +10,5 @@ rem L'icône src\Archiveur.ico est produite par src\GenererIcone.cs (à recompil
   /resource:src\Archiveur.ico,Archiveur.ico ^
   /r:"%NET%\System.IO.Compression.dll" /r:"%NET%\System.IO.Compression.FileSystem.dll" /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
   /r:"%NET%\System.Web.Extensions.dll" ^
-  src\Archiveur.cs src\FenetreProgression.cs src\Dialogue.cs src\Theme.cs src\MiseAJour.cs
+  src\Archiveur.cs src\FenetreProgression.cs src\Dialogue.cs src\Theme.cs src\MiseAJour.cs src\InstanceUnique.cs
 exit /b %ERRORLEVEL%
