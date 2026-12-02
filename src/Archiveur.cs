@@ -19,9 +19,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Archiveur")]
 [assembly: AssemblyProduct("Archiveur")]
 [assembly: AssemblyCompany("Jean Browaeys")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
-[assembly: AssemblyInformationalVersion("1.6.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyInformationalVersion("1.7.0")]
 // Sans cette cible, .NET garde l'ancien comportement : chemins du zip en "\" au lieu de "/".
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
