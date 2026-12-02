@@ -16,7 +16,7 @@ Sous Windows 11, l'entrée apparaît dans le menu contextuel classique ("Affiche
 
 ## Solution TwinCAT
 
-Un dossier qui contient un `.sln` à sa racine et un `.tsproj` ou `.hmiproj` (dans le dossier ou jusqu'à deux niveaux en dessous) est reconnu comme une solution TwinCAT. Une question propose alors :
+Un dossier qui contient un `.sln` à sa racine et un `.tsproj` ou `.hmiproj` (dans le dossier ou jusqu'à deux niveaux en dessous) est reconnu comme une solution TwinCAT. Sa ligne dans la fenêtre de progression attend le choix (détail en info-bulle), pendant que les autres archivages avancent :
 
 - **Optimisé TwinCAT** : archive légère pour transmettre la solution à un collègue, qui la dézippe, ouvre le `.sln` et continue le travail.
 - **Tout le dossier** : archivage normal.
