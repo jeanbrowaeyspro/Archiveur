@@ -13,17 +13,19 @@ using System.Windows.Forms;
 public class Progression
 {
     public readonly string Dossier;
-    public readonly bool TwinCAT;
+    public readonly bool Solution;      // solution TwinCAT
+    public volatile bool TwinCAT;       // archivage TwinCAT optimisé (par défaut pour une solution)
     public long Total;
     public long Fait;
     public volatile string Fichier = "";
     public volatile bool Annule;
     public volatile bool Pause;
 
-    public Progression(string dossier, bool twinCAT)
+    public Progression(string dossier, bool solution)
     {
         Dossier = dossier;
-        TwinCAT = twinCAT;
+        Solution = solution;
+        TwinCAT = solution;
     }
 
     public int Pourcentage
@@ -36,16 +38,36 @@ public class Progression
     }
 }
 
-// Un archivage en cours : son état et son thread.
+// Un archivage : son état et son thread, démarré seulement une fois le type d'archivage connu.
 public class Travail
 {
     public readonly Progression Progression;
-    public readonly Thread Thread;
+    readonly Thread thread;
+    volatile bool demarre;
 
     public Travail(Progression progression, Thread thread)
     {
         Progression = progression;
-        Thread = thread;
+        this.thread = thread;
+    }
+
+    // Solution TwinCAT dont le type d'archivage reste à choisir.
+    public bool EnAttente
+    {
+        get { return !demarre && !Progression.Annule; }
+    }
+
+    // Archivage fini, annulé ou abandonné avant de démarrer.
+    public bool Termine
+    {
+        get { return demarre ? !thread.IsAlive : Progression.Annule; }
+    }
+
+    public void Demarrer(bool twinCAT)
+    {
+        Progression.TwinCAT = twinCAT;
+        demarre = true;
+        thread.Start();
     }
 }
 
@@ -59,21 +81,28 @@ class Mesures
     internal readonly int LargeurBouton;
     internal readonly int Ecart;        // entre deux boutons
     internal readonly int Marge;
+    readonly Font police;
 
     internal Mesures(Font police, params string[] textesBoutons)
     {
+        this.police = police;
         using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
             U = police.Size / Theme.Police.Size * g.DpiX / 96f;
         Texte = TextRenderer.MeasureText("Ag", police).Height;
         Bouton = Math.Max(Px(Theme.HauteurBouton), Texte + Px(12));
         LargeurBouton = Px(Theme.LargeurBouton);
-        foreach (string t in textesBoutons)
-            LargeurBouton = Math.Max(LargeurBouton, TextRenderer.MeasureText(t, police).Width + Px(32));
+        foreach (string t in textesBoutons) LargeurBouton = Math.Max(LargeurBouton, Largeur(t));
         Ecart = Px(Theme.EcartBoutons);
         Marge = Px(Theme.Marge);
     }
 
     internal int Px(float pixels96) { return (int)Math.Round(pixels96 * U); }
+
+    // Largeur d'un bouton à sa mesure (texte et marges, au moins la largeur standard).
+    internal int Largeur(string texteBouton)
+    {
+        return Math.Max(Px(Theme.LargeurBouton), TextRenderer.MeasureText(texteBouton, police).Width + Px(32));
+    }
 }
 
 public class FenetreProgression : FenetreTheme
@@ -125,9 +154,16 @@ public class FenetreProgression : FenetreTheme
     public bool Ajouter(IEnumerable<Travail> travaux)
     {
         if (fermee) return false;
-        foreach (Travail travail in travaux) AjouterLigne(travail);
+        bool question = false;
+        foreach (Travail travail in travaux) { AjouterLigne(travail); question |= travail.EnAttente; }
         Replacer();
         Rafraichir();
+        // Un type d'archivage à choisir : la fenêtre passe au premier plan.
+        if (question)
+        {
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+        }
         return true;
     }
 
@@ -211,7 +247,7 @@ public class FenetreProgression : FenetreTheme
     // Fermeture par la croix = annulation de tout ; la fenêtre se ferme quand les threads se sont arrêtés.
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!fermee && lignes.Exists(l => l.Travail.Thread.IsAlive)) { e.Cancel = true; AnnulerTout(); }
+        if (!fermee && lignes.Exists(l => !l.Travail.Termine)) { e.Cancel = true; AnnulerTout(); }
         base.OnFormClosing(e);
     }
 
@@ -232,7 +268,7 @@ public class FenetreProgression : FenetreTheme
         bool change = false;
         for (int i = lignes.Count - 1; i >= 0; i--)
         {
-            if (lignes[i].Travail.Thread.IsAlive) continue;
+            if (!lignes[i].Travail.Termine) continue;
             termines++;
             pile.Controls.Remove(lignes[i]);
             lignes[i].Dispose();
@@ -248,7 +284,8 @@ public class FenetreProgression : FenetreTheme
         {
             ligne.Rafraichir();
             somme += ligne.Travail.Progression.Pourcentage;
-            if (!ligne.Travail.Progression.Annule && !ligne.Travail.Progression.Pause) toutArrete = false;
+            Progression p = ligne.Travail.Progression;
+            if (!p.Annule && !p.Pause && !ligne.Travail.EnAttente) toutArrete = false;
         }
         int total = termines + lignes.Count;
         int pct = total == 0 ? 0 : somme / total;
@@ -302,9 +339,13 @@ public class FenetreProgression : FenetreTheme
 }
 
 // Une ligne de la fenêtre : nom du dossier et chemin complet à gauche, boutons Pause / Annuler à droite, centrés
-// sur ces deux textes, puis la barre et les octets traités avec le fichier en cours.
+// sur ces deux textes, puis la barre et les octets traités avec le fichier en cours. Pour une solution TwinCAT,
+// d'abord la question du type d'archivage : boutons Optimisé TwinCAT / Tout le dossier à la place de Pause.
 class LigneArchivage : Panel
 {
+    const string TexteOptimise = "Optimisé TwinCAT";
+    const string TexteTout = "Tout le dossier";
+
     internal readonly Travail Travail;
     readonly Libelle lblDossier = new Libelle(false);
     readonly Libelle lblChemin = new Libelle(true);
@@ -312,20 +353,50 @@ class LigneArchivage : Panel
     readonly BarreProgression barre = new BarreProgression();
     readonly Button btnPause = new BoutonTheme("Pause", false);
     readonly Button btnAnnuler = new BoutonTheme("Annuler", false);
+    readonly Button btnOptimise = new BoutonTheme(TexteOptimise, true);
+    readonly Button btnTout = new BoutonTheme(TexteTout, false);
+    readonly ToolTip bulle = new ToolTip { AutoPopDelay = 30000 };
+    bool question;
+    Mesures mesures;
 
     internal LigneArchivage(Travail travail)
     {
         Travail = travail;
+        question = travail.EnAttente;
         BackColor = Theme.Fond;
         lblDossier.ForeColor = Theme.Texte;
         lblChemin.ForeColor = Theme.TexteSecondaire;
         lblDetail.ForeColor = Theme.TexteSecondaire;
         lblChemin.Text = Archiveur.Normal(travail.Progression.Dossier);
         barre.BackColor = Theme.Fond;
-        foreach (Button b in new[] { btnPause, btnAnnuler }) { b.AutoSize = false; b.MinimumSize = Size.Empty; }
+        foreach (Button b in new[] { btnPause, btnAnnuler, btnOptimise, btnTout }) { b.AutoSize = false; b.MinimumSize = Size.Empty; }
         btnPause.Click += (s, e) => BasculerPause();
         btnAnnuler.Click += (s, e) => Annuler();
-        Controls.AddRange(new Control[] { lblDossier, lblChemin, btnPause, btnAnnuler, barre, lblDetail });
+        btnOptimise.Click += (s, e) => Choisir(true);
+        btnTout.Click += (s, e) => Choisir(false);
+        bulle.SetToolTip(btnOptimise, "Fichiers suivis par git avec leurs modifications en cours, historique git,\n" +
+            "dernier .compileinfo de chaque projet PLC (connexion à l'automate sans rechargement),\n" +
+            "sans Packages, bin, obj, .vs…");
+        bulle.SetToolTip(btnTout, "Archivage normal : tout le dossier.");
+        Controls.AddRange(new Control[] { lblDossier, lblChemin, btnOptimise, btnTout, btnPause, btnAnnuler, barre, lblDetail });
+        AfficherQuestion();
+        Rafraichir();
+    }
+
+    // Boutons et barre selon que le type d'archivage reste à choisir ou non.
+    void AfficherQuestion()
+    {
+        btnOptimise.Visible = btnTout.Visible = question;
+        btnPause.Visible = barre.Visible = !question;
+    }
+
+    void Choisir(bool optimise)
+    {
+        if (!Travail.EnAttente) return;
+        question = false;
+        Travail.Demarrer(optimise);
+        AfficherQuestion();
+        if (mesures != null) Placer(mesures, Bounds);
         Rafraichir();
     }
 
@@ -339,16 +410,29 @@ class LigneArchivage : Panel
 
     internal void Placer(Mesures m, Rectangle zone)
     {
+        mesures = m;
         Bounds = zone;
         int l = zone.Width;
         int entete = Entete(m);
         int xAnnuler = l - m.LargeurBouton;
-        int xPause = xAnnuler - m.Ecart - m.LargeurBouton;
         int yBoutons = (entete - m.Bouton) / 2;
         btnAnnuler.Bounds = new Rectangle(xAnnuler, yBoutons, m.LargeurBouton, m.Bouton);
-        btnPause.Bounds = new Rectangle(xPause, yBoutons, m.LargeurBouton, m.Bouton);
+        int xGauche;
+        if (question)
+        {
+            int largeurTout = m.Largeur(TexteTout), largeurOptimise = m.Largeur(TexteOptimise);
+            int xTout = xAnnuler - m.Ecart - largeurTout;
+            xGauche = xTout - m.Ecart - largeurOptimise;
+            btnTout.Bounds = new Rectangle(xTout, yBoutons, largeurTout, m.Bouton);
+            btnOptimise.Bounds = new Rectangle(xGauche, yBoutons, largeurOptimise, m.Bouton);
+        }
+        else
+        {
+            xGauche = xAnnuler - m.Ecart - m.LargeurBouton;
+            btnPause.Bounds = new Rectangle(xGauche, yBoutons, m.LargeurBouton, m.Bouton);
+        }
 
-        int largeurTextes = Math.Max(1, xPause - m.Px(16));
+        int largeurTextes = Math.Max(1, xGauche - m.Px(16));
         int yTextes = (entete - 2 * m.Texte - m.Px(2)) / 2;
         lblDossier.Bounds = new Rectangle(0, yTextes, largeurTextes, m.Texte);
         lblChemin.Bounds = new Rectangle(0, yTextes + m.Texte + m.Px(2), largeurTextes, m.Texte);
@@ -361,8 +445,7 @@ class LigneArchivage : Panel
     internal void Annuler()
     {
         Travail.Progression.Annule = true;
-        btnAnnuler.Enabled = false;
-        btnPause.Enabled = false;
+        foreach (Button b in new[] { btnAnnuler, btnPause, btnOptimise, btnTout }) b.Enabled = false;
         lblDetail.Text = "Annulation…";
     }
 
@@ -375,12 +458,20 @@ class LigneArchivage : Panel
     internal void Rafraichir()
     {
         Progression p = Travail.Progression;
-        Fixer(lblDossier, System.IO.Path.GetFileName(p.Dossier) + (p.TwinCAT ? " - Solution TwinCAT" : ""));
+        Fixer(lblDossier, System.IO.Path.GetFileName(p.Dossier) +
+            (!p.Solution ? "" : question || p.TwinCAT ? " - Solution TwinCAT" : " - Solution TwinCAT, tout le dossier"));
+        if (p.Annule) return;
+        if (question) { Fixer(lblDetail, "Type d'archivage à choisir"); return; }
         barre.Valeur = p.Pourcentage;
         Fixer(btnPause, p.Pause ? "Reprendre" : "Pause");
-        if (!p.Annule)
-            Fixer(lblDetail, (p.Pause ? "En pause - " : "") + FenetreProgression.Taille(Interlocked.Read(ref p.Fait)) +
-                " / " + FenetreProgression.Taille(Interlocked.Read(ref p.Total)) + "   " + p.Fichier);
+        Fixer(lblDetail, (p.Pause ? "En pause - " : "") + FenetreProgression.Taille(Interlocked.Read(ref p.Fait)) +
+            " / " + FenetreProgression.Taille(Interlocked.Read(ref p.Total)) + "   " + p.Fichier);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) bulle.Dispose();
+        base.Dispose(disposing);
     }
 
     // Ne touche au texte que s'il change (évite de redessiner à chaque rafraîchissement).

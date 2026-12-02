@@ -64,11 +64,11 @@ static class Archiveur
         var erreurs = new List<string>();
         var dossiers = new List<string>();
         var twinCAT = new List<bool>();
-        if (!ChoisirModes(arguments, quiet, dossiers, twinCAT, erreurs)) return 0;
+        VerifierDossiers(arguments, dossiers, twinCAT, erreurs);
 
         if (quiet)
         {
-            // Sans fenêtre : les dossiers l'un après l'autre.
+            // Sans fenêtre : les dossiers l'un après l'autre, solution TwinCAT en archivage optimisé.
             for (int i = 0; i < dossiers.Count; i++) Executer(new Progression(dossiers[i], twinCAT[i]), erreurs);
             if (erreurs.Count > 0) Console.Error.WriteLine(string.Join("\n", erreurs));
             return erreurs.Count == 0 ? 0 : 1;
@@ -126,13 +126,13 @@ static class Archiveur
             if (erreurs.Count > 0) Message("Échec de l'archivage :\n\n" + string.Join("\n\n", erreurs), MessageBoxIcon.Error);
     }
 
-    // Démarre l'archivage d'un dossier dans son propre thread.
-    internal static Travail Lancer(string dossier, bool twinCAT, List<string> erreurs)
+    // Prépare l'archivage d'un dossier dans son propre thread : démarré aussitôt, ou au choix du type d'archivage
+    // dans la fenêtre pour une solution TwinCAT.
+    internal static Travail Lancer(string dossier, bool solution, List<string> erreurs)
     {
-        var progression = new Progression(dossier, twinCAT);
-        var thread = new Thread(() => Executer(progression, erreurs));
-        var travail = new Travail(progression, thread);
-        thread.Start();
+        var progression = new Progression(dossier, solution);
+        var travail = new Travail(progression, new Thread(() => Executer(progression, erreurs)));
+        if (!solution) travail.Demarrer(false);
         return travail;
     }
 
@@ -143,35 +143,20 @@ static class Archiveur
         catch (Exception ex) { lock (erreurs) erreurs.Add(Normal(progression.Dossier) + "\n  " + ex.Message); }
     }
 
-    // Vérifie chaque dossier et, pour une solution TwinCAT, demande le type d'archivage (optimisé sans question
-    // avec --quiet). Rend false si l'utilisateur annule ; un dossier en erreur est signalé et écarté.
-    internal static bool ChoisirModes(List<string> arguments, bool quiet, List<string> dossiers, List<bool> twinCAT, List<string> erreurs)
+    // Vérifie chaque dossier et repère les solutions TwinCAT (type d'archivage choisi ensuite dans la fenêtre de
+    // progression) ; un dossier en erreur est signalé et écarté.
+    internal static void VerifierDossiers(List<string> arguments, List<string> dossiers, List<bool> twinCAT, List<string> erreurs)
     {
         foreach (string arg in arguments)
         {
-            string dossier;
-            bool solution;
             try
             {
-                dossier = Preparer(arg);
-                solution = EstSolutionTwinCAT(dossier);
+                string dossier = Preparer(arg);
+                twinCAT.Add(EstSolutionTwinCAT(dossier));
+                dossiers.Add(dossier);
             }
-            catch (Exception ex) { erreurs.Add(arg + "\n  " + ex.Message); continue; }
-
-            if (solution && !quiet)
-            {
-                int choix = Dialogue.Afficher(Path.GetFileName(dossier) + " est une solution TwinCAT.\n\n" +
-                    "Archivage optimisé : fichiers suivis par git avec leurs modifications en cours, historique git, " +
-                    "dernier .compileinfo de chaque projet PLC (connexion à l'automate sans rechargement), " +
-                    "sans Packages, bin, obj, .vs…\n\nArchivage normal : tout le dossier.",
-                    MessageBoxIcon.Question, "Optimisé TwinCAT", "Tout le dossier", "Annuler");
-                if (choix < 0 || choix == 2) return false;
-                solution = choix == 0;
-            }
-            dossiers.Add(dossier);
-            twinCAT.Add(solution);
+            catch (Exception ex) { erreurs.Add(arg + "\n  " + ex.Message); }
         }
-        return true;
     }
 
     // Chemin complet du dossier, sous forme étendue : aucune limite de 260 caractères pour les chemins qui en dérivent.

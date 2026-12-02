@@ -1,10 +1,11 @@
 // Instance unique : le premier Archiveur lancé garde la fenêtre de progression et écoute un tube nommé.
-// Les suivants lui envoient leurs dossiers (une ligne "0|1" + chemin par dossier, ligne vide à la fin) et
-// se terminent quand elle répond OK ; sinon (fenêtre en cours de fermeture), ils ouvrent leur propre fenêtre.
+// Les suivants lui envoient leurs dossiers (par dossier, une ligne : "1" pour une solution TwinCAT, sinon "0", puis
+// le chemin ; ligne vide à la fin) et se terminent quand elle répond OK ; sinon (fenêtre en cours de fermeture), ils ouvrent leur propre fenêtre.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.IO.Pipes;
 using System.Security.Principal;
 using System.Text;
@@ -39,6 +40,8 @@ sealed class InstanceUnique : IDisposable
             using (var tube = new NamedPipeClientStream(".", NomTube, PipeDirection.InOut))
             {
                 tube.Connect(3000);
+                // La fenêtre ouverte pourra passer au premier plan pour une question (droit reçu de l'Explorateur).
+                AllowSetForegroundWindow(-1);
                 var ecrivain = new StreamWriter(tube, new UTF8Encoding(false)) { AutoFlush = true };
                 for (int i = 0; i < dossiers.Count; i++) ecrivain.WriteLine((twinCAT[i] ? "1" : "0") + dossiers[i]);
                 ecrivain.WriteLine();
@@ -113,6 +116,8 @@ sealed class InstanceUnique : IDisposable
             try { mutex.ReleaseMutex(); } catch (Exception) { }
         }
     }
+
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processus);
 
     public void Dispose()
     {
