@@ -199,33 +199,75 @@ static class Archiveur
 
     // Ajoute le dossier (fichiers et sous-dossiers vides) sous "<nom>/", en suivant l'avancement en octets.
     // Mode TwinCAT : seulement ce qu'il faut pour reprendre le travail (voir ListerTwinCAT).
+    // Dépôt git à la racine : ses objets sont regroupés pendant que le reste s'archive, puis le .git est archivé en
+    // dernier, relu après le regroupement.
     static void Remplir(ZipArchive archive, string dossier, Progression progression)
     {
         string racine = Path.GetFileName(dossier);
-        var fichiers = new List<string>();
-        var vides = new List<string>();
-        if (progression.TwinCAT) ListerTwinCAT(dossier, fichiers, vides);
-        else Parcourir(dossier, null, null, fichiers, vides);
+        string depot = Path.Combine(dossier, ".git");
+        using (Process regroupement = LancerRegroupement(dossier, depot))
+        {
+            var fichiers = new List<string>();
+            var vides = new List<string>();
+            if (progression.TwinCAT) ListerTwinCAT(dossier, fichiers, vides);
+            else Parcourir(dossier, null, null, fichiers, vides);
 
+            string prefixe = depot + "\\";
+            Predicate<string> dansDepot = f => f.StartsWith(prefixe, StringComparison.OrdinalIgnoreCase);
+            List<string> fichiersDepot = fichiers.FindAll(dansDepot);
+            List<string> videsDepot = vides.FindAll(dansDepot);
+            fichiers.RemoveAll(dansDepot);
+            vides.RemoveAll(dansDepot);
+            Interlocked.Exchange(ref progression.Total, Taille(fichiers) + Taille(fichiersDepot));
+
+            var tampon = new byte[1 << 20];
+            Ajouter(archive, racine, dossier, fichiers, vides, progression, tampon);
+            if (regroupement != null && fichiersDepot.Count + videsDepot.Count > 0)
+            {
+                Attendre(regroupement, progression);
+                fichiersDepot.Clear();
+                videsDepot.Clear();
+                Parcourir(depot, null, null, fichiersDepot, videsDepot);
+                Interlocked.Exchange(ref progression.Total, Interlocked.Read(ref progression.Fait) + Taille(fichiersDepot));
+            }
+            Ajouter(archive, racine, dossier, fichiersDepot, videsDepot, progression, tampon);
+        }
+    }
+
+    static long Taille(List<string> fichiers)
+    {
         long total = 0;
-        foreach (string f in fichiers) total += new FileInfo(f).Length;
-        progression.Total = total;
+        foreach (string f in fichiers)
+        {
+            // Un objet git peut disparaître pendant le regroupement.
+            var info = new FileInfo(f);
+            if (info.Exists) total += info.Length;
+        }
+        return total;
+    }
 
+    static void Ajouter(ZipArchive archive, string racine, string dossier, List<string> fichiers, List<string> vides,
+                        Progression progression, byte[] tampon)
+    {
         foreach (string sousDossier in vides)
             archive.CreateEntry(NomEntree(racine, dossier, sousDossier) + "/");
 
-        var tampon = new byte[1 << 20];
         foreach (string f in fichiers)
         {
             string nom = NomEntree(racine, dossier, f);
             progression.Fichier = nom;
+            bool git = DansGit(dossier, f);
             try
             {
-                // Les fichiers du dépôt git (.git\) sont déjà compressés : stockés tels quels, sans perte de temps.
-                ZipArchiveEntry entree = archive.CreateEntry(nom, DansGit(dossier, f) ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
-                entree.LastWriteTime = DateZip(File.GetLastWriteTime(f));
                 // FileShare.ReadWrite : accepte aussi les fichiers ouverts par un autre logiciel (journaux…).
-                using (var source = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                FileStream source;
+                try { source = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+                catch (FileNotFoundException) { if (git) continue; throw; }
+                catch (DirectoryNotFoundException) { if (git) continue; throw; }
+                // Les fichiers du dépôt git (.git\) sont déjà compressés : stockés tels quels, sans perte de temps.
+                ZipArchiveEntry entree = archive.CreateEntry(nom, git ? CompressionLevel.NoCompression : CompressionLevel.Optimal);
+                entree.LastWriteTime = DateZip(File.GetLastWriteTime(f));
+                using (source)
                 using (Stream cible = entree.Open())
                 {
                     int lus;
@@ -262,8 +304,13 @@ static class Archiveur
         foreach (string d in Directory.GetDirectories(dossier))
         {
             if (dossiersExclus != null && dossiersExclus.Contains(Path.GetFileName(d))) continue;
-            if (Directory.GetFileSystemEntries(d).Length == 0) vides.Add(d);
-            else Parcourir(d, dossiersExclus, fichiersExclus, fichiers, vides);
+            // Dossier supprimé entre-temps (dossier d'objets git vidé par le regroupement…) : ignoré.
+            try
+            {
+                if (Directory.GetFileSystemEntries(d).Length == 0) vides.Add(d);
+                else Parcourir(d, dossiersExclus, fichiersExclus, fichiers, vides);
+            }
+            catch (DirectoryNotFoundException) { }
         }
     }
 
@@ -338,23 +385,8 @@ static class Archiveur
     {
         string git = TrouverGit();
         if (git == null) return null;
-        var info = new ProcessStartInfo(git, "-C \"" + Normal(dossier) + "\" ls-files --cached --others --exclude-standard -z")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = new System.Text.UTF8Encoding(false),
-        };
-        string sortie;
-        using (Process p = Process.Start(info))
-        {
-            p.ErrorDataReceived += (s, e) => { };
-            p.BeginErrorReadLine();
-            sortie = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            if (p.ExitCode != 0) return null;
-        }
+        string sortie = ExecuterGit(git, dossier, "ls-files --cached --others --exclude-standard -z", Timeout.Infinite);
+        if (sortie == null) return null;
         var vus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var fichiers = new List<string>();
         foreach (string relatif in sortie.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries))
@@ -364,6 +396,103 @@ static class Archiveur
             if (vus.Add(f) && File.Exists(f)) fichiers.Add(f);
         }
         return fichiers;
+    }
+
+    static ProcessStartInfo InfoGit(string git, string dossier, string arguments)
+    {
+        return new ProcessStartInfo(git, "-C \"" + Normal(dossier) + "\" " + arguments)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = new UTF8Encoding(false),
+        };
+    }
+
+    // Lance git et attend sa fin ; sortie standard, ou null si la commande échoue ou dépasse le délai (ms).
+    static string ExecuterGit(string git, string dossier, string arguments, int delai)
+    {
+        using (Process p = Process.Start(InfoGit(git, dossier, arguments)))
+        {
+            p.ErrorDataReceived += (s, e) => { };
+            p.BeginErrorReadLine();
+            var sortie = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(delai))
+            {
+                ArreterGit(p);
+                return null;
+            }
+            p.WaitForExit();
+            return p.ExitCode == 0 ? sortie.Result : null;
+        }
+    }
+
+    const int SeuilRegroupement = 1000;
+    const int DelaiRegroupement = 10 * 60 * 1000;
+
+    // Dépôt git à la racine, git installé et au moins SeuilRegroupement objets non regroupés : lance "git repack -d"
+    // (objets regroupés dans un pack, rien n'est supprimé de l'historique). null sinon, ou en cas d'erreur ou de refus
+    // (dépôt d'un autre utilisateur…), sans gêner l'archivage.
+    static Process LancerRegroupement(string dossier, string depot)
+    {
+        try
+        {
+            if (!Directory.Exists(depot)) return null;
+            string git = TrouverGit();
+            if (git == null) return null;
+            string sortie = ExecuterGit(git, dossier, "count-objects -v", 30000);
+            if (sortie == null) return null;
+            foreach (string ligne in sortie.Split('\n'))
+            {
+                int nombre;
+                if (ligne.StartsWith("count:") && int.TryParse(ligne.Substring(6).Trim(), out nombre) && nombre >= SeuilRegroupement)
+                {
+                    Process p = Process.Start(InfoGit(git, dossier, "repack -d -q"));
+                    p.OutputDataReceived += (s, e) => { };
+                    p.ErrorDataReceived += (s, e) => { };
+                    p.BeginOutputReadLine();
+                    p.BeginErrorReadLine();
+                    return p;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    // Attend la fin du regroupement (annulation possible) ; au-delà de DelaiRegroupement, il est arrêté et le dépôt
+    // est archivé tel quel (un regroupement interrompu laisse le dépôt intact).
+    static void Attendre(Process regroupement, Progression progression)
+    {
+        progression.Fichier = "Regroupement des objets git…";
+        var chrono = Stopwatch.StartNew();
+        try
+        {
+            while (!regroupement.WaitForExit(100))
+            {
+                if (progression.Annule) throw new OperationCanceledException();
+                if (chrono.ElapsedMilliseconds > DelaiRegroupement)
+                {
+                    ArreterGit(regroupement);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { }
+    }
+
+    // Arrête git et ses processus enfants (pack-objects…).
+    static void ArreterGit(Process p)
+    {
+        try
+        {
+            using (Process kill = Process.Start(new ProcessStartInfo("taskkill.exe", "/T /F /PID " + p.Id) { UseShellExecute = false, CreateNoWindow = true }))
+                kill.WaitForExit(10000);
+            p.WaitForExit(5000);
+        }
+        catch { }
     }
 
     static string TrouverGit()

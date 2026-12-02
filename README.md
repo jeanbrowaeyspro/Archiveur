@@ -9,6 +9,7 @@ Entrée "Archivage horodaté" dans le menu contextuel de l'Explorateur Windows :
 - Deux archives dans la même minute : suffixe `_2`, `_3`…
 - Erreur inattendue : détail (date, pile d'appels) dans `%APPDATA%\Archiveur\erreur.log`.
 - Fichiers ouverts en écriture par un autre logiciel (journaux…) archivés aussi.
+- Dépôt git à la racine du dossier, avec git installé : à partir de 1000 objets non regroupés, `git repack -d` les regroupe dans un pack (archive plus légère, rien n'est supprimé de l'historique). Les autres fichiers s'archivent pendant ce temps, le `.git` en dernier. Une erreur ou un refus de git n'empêche pas l'archivage (au-delà de 10 minutes, le regroupement est arrêté et le `.git` archivé tel quel).
 - Chemins de plus de 260 caractères acceptés, sans réglage Windows (LongPathsEnabled) ni droit administrateur.
 - Aucun script PowerShell, aucun droit administrateur, aucun runtime à installer (.NET Framework 4.8, fourni avec Windows 10 et 11).
 
