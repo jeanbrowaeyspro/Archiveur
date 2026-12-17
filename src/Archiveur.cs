@@ -349,7 +349,7 @@ static class Archiveur
 
     // Contenu d'une solution TwinCAT : fichiers non ignorés par git (modifications en cours comprises) et dossier
     // .git complet ; sans git, liste d'exclusion fixe. Plus, pour chaque projet PLC, le dernier .compileinfo de son
-    // _CompileInfo, qui permet de se connecter à l'automate sans recharger le programme.
+    // _CompileInfo, qui permet de se connecter à l'automate sans recharger le programme, et son .tmc.
     static void ListerTwinCAT(string dossier, List<string> fichiers, List<string> vides)
     {
         string depot = Path.Combine(dossier, ".git");
@@ -364,8 +364,13 @@ static class Archiveur
         // Les .compileinfo que git ne ferait pas ignorer sont remplacés par le seul plus récent.
         fichiers.RemoveAll(f => f.EndsWith(".compileinfo", StringComparison.OrdinalIgnoreCase) &&
                                 string.Equals(Path.GetFileName(Path.GetDirectoryName(f)), "_CompileInfo", StringComparison.OrdinalIgnoreCase));
+        var presents = new HashSet<string>(fichiers, StringComparer.OrdinalIgnoreCase);
         foreach (string projet in fichiers.FindAll(f => f.EndsWith(".plcproj", StringComparison.OrdinalIgnoreCase)))
         {
+            // Le .tmc du projet PLC, souvent ignoré par git, sert à afficher les liens des variables aux E/S.
+            foreach (string tmc in Directory.GetFiles(Path.GetDirectoryName(projet), "*.tmc"))
+                if (presents.Add(tmc)) fichiers.Add(tmc);
+
             string compileInfo = Path.Combine(Path.GetDirectoryName(projet), "_CompileInfo");
             if (!Directory.Exists(compileInfo)) continue;
             string recent = null;

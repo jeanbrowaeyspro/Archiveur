@@ -376,6 +376,7 @@ class LigneArchivage : Panel
         btnTout.Click += (s, e) => Choisir(false);
         bulle.SetToolTip(btnOptimise, "Fichiers suivis par git avec leurs modifications en cours, historique git,\n" +
             "dernier .compileinfo de chaque projet PLC (connexion à l'automate sans rechargement),\n" +
+            "fichier .tmc de chaque projet PLC (liens des variables aux E/S),\n" +
             "sans Packages, bin, obj, .vs…");
         bulle.SetToolTip(btnTout, "Archivage normal : tout le dossier.");
         Controls.AddRange(new Control[] { lblDossier, lblChemin, btnOptimise, btnTout, btnPause, btnAnnuler, barre, lblDetail });

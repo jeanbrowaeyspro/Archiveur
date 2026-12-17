@@ -32,6 +32,7 @@ Contenu de l'archive optimisée :
 | Fichiers que git ne fait pas ignorer : suivis, avec leurs modifications non commitées, et nouveaux | Le travail en cours, tel qu'il est sur le disque |
 | Dossier `.git` complet | Tout l'historique : `git status` et `git log` identiques à l'original |
 | Dernier `.compileinfo` du dossier `_CompileInfo` de chaque projet PLC | Connexion à l'automate en ligne sans recharger le programme |
+| Fichier `.tmc` de chaque projet PLC, même ignoré par git | Affichage des liens des variables aux E/S |
 
 Les paquets NuGet (`Packages`), `bin`, `obj`, `.vs`, `.engineering_servers` et les anciens `.compileinfo` ne sont pas archivés. Les paquets NuGet de l'IHM sont restaurés à la première compilation de la solution (accès à Internet ou au flux NuGet nécessaire).
 
