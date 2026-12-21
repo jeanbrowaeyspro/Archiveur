@@ -4,7 +4,7 @@
   "changelog": "CHANGELOG.md",
   "controles": [],
   "construction": [
-    "build.cmd"
+    ".\\build.cmd"
   ],
   "fichiers": [
     "Outils\\Archiveur.exe"
