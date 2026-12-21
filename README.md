@@ -69,9 +69,11 @@ Archiveur.exe <dossier> [<dossier> ...] [--quiet]
 
 ## Mise à jour
 
-Pendant un archivage, l'outil installé consulte la dernière release GitHub en arrière-plan (sans ralentir l'archivage ; hors ligne ou derrière un proxy bloquant, rien ne se passe). Si une version plus récente existe, elle est proposée à la fin de l'archivage : "Mettre à jour", "Plus tard" ou "Ignorer cette version".
+Pendant un archivage, l'outil installé consulte GitHub en arrière-plan (sans ralentir l'archivage, sans cache, hors ligne ou derrière un proxy bloquant, rien ne se passe). Si une version plus récente existe, elle est proposée à la fin de l'archivage : "Mettre à jour", "Plus tard" ou "Ignorer cette version".
 
-"Mettre à jour" télécharge le nouvel `Archiveur.exe` et remplace celui de `%LOCALAPPDATA%\Programs\Archiveur` (l'ancien est remis en place en cas d'échec) ; le menu contextuel ne change pas. La dernière version connue et la version ignorée sont mémorisées dans `%APPDATA%\Archiveur\settings.json`. Aucune vérification avec `--quiet`.
+Seules les livraisons (`X.Y`) sont proposées, sauf si la case "Inclure les versions d'essai" est cochée : les versions d'essai (`X.Y.n`, publiées comme préversions) le sont alors aussi. La case, décochée par défaut, se trouve dans la fenêtre qui s'ouvre en double-cliquant sur `Archiveur.exe` (installation ou désinstallation du menu) et se mémorise quel que soit le bouton choisi. La version retenue est la plus haute publiée (`1.8 < 1.8.1 < 1.9`).
+
+"Mettre à jour" télécharge le nouvel `Archiveur.exe` et remplace celui de `%LOCALAPPDATA%\Programs\Archiveur` (l'ancien est remis en place en cas d'échec) ; le menu contextuel ne change pas. La dernière version connue, la version ignorée et la case sont mémorisées dans `%APPDATA%\Archiveur\settings.json`. Aucune vérification avec `--quiet`.
 
 ## Compilation
 
@@ -82,6 +84,10 @@ build.cmd
 Utilise le compilateur C# du .NET Framework 4.8 présent dans Windows (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`) : rien à installer.
 
 L'icône `src\Archiveur.ico` est dessinée par `src\GenererIcone.cs` ; pour la modifier, compiler et lancer ce programme avec le chemin de l'icône en argument.
+
+## Versions et publication
+
+Numéro `X.Y.n` pour un essai (branche `essai`, préversion), `X.Y` pour une livraison (branche `main`), défini dans `src\Archiveur.cs`. Les notes de chaque version sont dans [CHANGELOG.md](CHANGELOG.md). La publication passe par `publier.cmd` (voir [RELEASE.md](RELEASE.md)).
 
 ## Licence
 

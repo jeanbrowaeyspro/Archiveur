@@ -19,9 +19,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Archiveur")]
 [assembly: AssemblyProduct("Archiveur")]
 [assembly: AssemblyCompany("Jean Browaeys")]
-[assembly: AssemblyVersion("1.8.0.0")]
-[assembly: AssemblyFileVersion("1.8.0.0")]
-[assembly: AssemblyInformationalVersion("1.8.0")]
+[assembly: AssemblyVersion("1.8.1.0")]
+[assembly: AssemblyFileVersion("1.8.1.0")]
+[assembly: AssemblyInformationalVersion("1.8.1")]
 // Sans cette cible, .NET garde l'ancien comportement : chemins du zip en "\" au lieu de "/".
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -544,19 +544,23 @@ static class Archiveur
         return date;
     }
 
+    const string LibelleEssais = "Inclure les versions d'essai";
+
     static int ProposerInstallation()
     {
         bool installe = Registry.CurrentUser.OpenSubKey(ClesShell[0]) != null;
+        bool essais = MiseAJour.InclureEssais;
+        bool oui;
         if (installe)
-        {
-            if (Question("Le menu \"" + Libelle + "\" est installé.\n\nLe désinstaller ?")) return Desinstaller(false);
-        }
-        else if (Question("Installer le menu contextuel \"" + Libelle + "\" pour les dossiers ?\n\n" +
-                          "L'outil sera copié dans " + DossierInstallation + " (aucun droit administrateur requis)."))
-        {
-            return Installer(false);
-        }
-        return 0;
+            oui = Dialogue.Afficher("Le menu \"" + Libelle + "\" est installé.\n\nLe désinstaller ?",
+                                    MessageBoxIcon.Question, LibelleEssais, ref essais, "Oui", "Non") == 0;
+        else
+            oui = Dialogue.Afficher("Installer le menu contextuel \"" + Libelle + "\" pour les dossiers ?\n\n" +
+                                    "L'outil sera copié dans " + DossierInstallation + " (aucun droit administrateur requis).",
+                                    MessageBoxIcon.Question, LibelleEssais, ref essais, "Oui", "Non") == 0;
+        if (essais != MiseAJour.InclureEssais) MiseAJour.InclureEssais = essais;
+        if (!oui) return 0;
+        return installe ? Desinstaller(false) : Installer(false);
     }
 
     static int Installer(bool quiet)
@@ -617,10 +621,5 @@ static class Archiveur
     internal static void Message(string texte, MessageBoxIcon icone)
     {
         Dialogue.Afficher(texte, icone, "OK");
-    }
-
-    static bool Question(string texte)
-    {
-        return Dialogue.Afficher(texte, MessageBoxIcon.Question, "Oui", "Non") == 0;
     }
 }

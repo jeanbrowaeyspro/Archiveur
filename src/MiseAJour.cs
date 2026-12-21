@@ -1,4 +1,4 @@
-// Mise à jour depuis la dernière release GitHub : vérification en arrière-plan pendant l'archivage,
+// Mise à jour depuis la dernière version publiée sur GitHub (livraison, ou aussi essai selon la case "Inclure les versions d'essai") : vérification en arrière-plan pendant l'archivage,
 // proposition à la fin, remplacement de l'exe installé.
 using System;
 using System.Collections.Generic;
@@ -16,12 +16,13 @@ public class Reglages
     public string DerniereVersion { get; set; }
     public string UrlTelechargement { get; set; }
     public string VersionIgnoree { get; set; }
+    public bool InclureEssais { get; set; }
 }
 
 static class MiseAJour
 {
     // Redirigeables par les essais.
-    internal static string UrlDerniereVersion = "https://api.github.com/repos/jeanbrowaeyspro/Archiveur/releases/latest";
+    internal static string UrlVersions = "https://api.github.com/repos/jeanbrowaeyspro/Archiveur/releases?per_page=100";
     internal static string FichierReglages = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Archiveur\settings.json");
 
     static readonly object verrou = new object();
@@ -40,17 +41,59 @@ static class MiseAJour
     {
         try
         {
-            var reponse = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(
-                Encoding.UTF8.GetString(Telecharger(UrlDerniereVersion, 5000)));
-            foreach (Dictionary<string, object> piece in (object[])reponse["assets"])
+            bool essais = LireReglagesSousVerrou().InclureEssais;
+            var versions = (object[])new JavaScriptSerializer().DeserializeObject(
+                Encoding.UTF8.GetString(Telecharger(UrlVersions, 5000)));
+            Dictionary<string, object> meilleure = ChoisirDerniere(versions, essais);
+            if (meilleure == null) return;
+            foreach (Dictionary<string, object> piece in (object[])meilleure["assets"])
                 if ((string)piece["name"] == "Archiveur.exe")
                     ModifierReglages(r =>
                     {
-                        r.DerniereVersion = (string)reponse["tag_name"];
+                        r.DerniereVersion = (string)meilleure["tag_name"];
                         r.UrlTelechargement = (string)piece["browser_download_url"];
                     });
         }
         catch { }
+    }
+
+    // La plus haute version (comparaison indice par indice, pas la plus récente par date) parmi les releases publiées
+    // qui portent Archiveur.exe, préversions exclues sauf si essais est vrai. Null si aucune.
+    internal static Dictionary<string, object> ChoisirDerniere(object[] versions, bool essais)
+    {
+        Dictionary<string, object> meilleure = null;
+        Version meilleureVersion = null;
+        foreach (Dictionary<string, object> release in versions)
+        {
+            if (Vrai(release, "draft") || (Vrai(release, "prerelease") && !essais)) continue;
+            Version v = VersionDe(release["tag_name"] as string);
+            if (v == null || !(release["assets"] is object[])) continue;
+            bool exe = false;
+            foreach (Dictionary<string, object> piece in (object[])release["assets"])
+                if ((string)piece["name"] == "Archiveur.exe") exe = true;
+            if (exe && (meilleureVersion == null || v > meilleureVersion))
+            {
+                meilleure = release;
+                meilleureVersion = v;
+            }
+        }
+        return meilleure;
+    }
+
+    static bool Vrai(Dictionary<string, object> release, string cle)
+    {
+        return release.ContainsKey(cle) && release[cle] is bool && (bool)release[cle];
+    }
+
+    public static bool InclureEssais
+    {
+        get { return LireReglagesSousVerrou().InclureEssais; }
+        set { ModifierReglages(r => r.InclureEssais = value); }
+    }
+
+    static Reglages LireReglagesSousVerrou()
+    {
+        lock (verrou) return LireReglages();
     }
 
     // À la fin de l'archivage : propose la dernière version connue si elle est plus récente et pas ignorée.
@@ -117,6 +160,8 @@ static class MiseAJour
         {
             http.UserAgent = "Archiveur/" + VersionCourante.ToString(3);
             http.ReadWriteTimeout = delai;
+            http.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+            http.Headers[HttpRequestHeader.CacheControl] = "no-cache";
         }
         using (WebResponse reponse = requete.GetResponse())
         using (var memoire = new MemoryStream())

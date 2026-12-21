@@ -12,6 +12,7 @@ public class Dialogue : FenetreTheme
     internal static Func<string, string[], int> Remplacement = null;
 
     int choix = -1;
+    CheckBox caseACocher;
     readonly List<Button> listeBoutons = new List<Button>();
 
     // Rend l'index du bouton cliqué, -1 si le dialogue est fermé par la croix ou Échap.
@@ -25,7 +26,24 @@ public class Dialogue : FenetreTheme
         }
     }
 
-    internal Dialogue(string message, MessageBoxIcon icone, string[] boutons)
+    // Comme Afficher, avec une case à cocher sous le message : sa valeur finale (quel que soit le bouton) est rendue dans coche.
+    public static int Afficher(string message, MessageBoxIcon icone, string libelleCase, ref bool coche, params string[] boutons)
+    {
+        if (RemplacementCase != null) return RemplacementCase(message, libelleCase, ref coche, boutons);
+        using (var dialogue = new Dialogue(message, icone, boutons, libelleCase, coche))
+        {
+            dialogue.ShowDialog();
+            coche = dialogue.caseACocher.Checked;
+            return dialogue.choix;
+        }
+    }
+
+    internal delegate int RemplacementAvecCase(string message, string libelleCase, ref bool coche, string[] boutons);
+    internal static RemplacementAvecCase RemplacementCase = null;
+
+    internal Dialogue(string message, MessageBoxIcon icone, string[] boutons) : this(message, icone, boutons, null, false) { }
+
+    internal Dialogue(string message, MessageBoxIcon icone, string[] boutons, string libelleCase, bool coche)
     {
         MinimizeBox = false;
         AutoSize = true;
@@ -40,11 +58,26 @@ public class Dialogue : FenetreTheme
         };
         if (IconeMessage.Existe(icone))
             contenu.Controls.Add(new IconeMessage(icone) { Margin = new Padding(0, 0, 16, 0), BackColor = Theme.Fond }, 0, 0);
-        contenu.Controls.Add(new Label
+        var texte = new FlowLayoutPanel
+        {
+            AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty,
+            BackColor = Theme.Fond,
+        };
+        texte.Controls.Add(new Label
         {
             Text = message, AutoSize = true, MaximumSize = new Size(420, 0), Margin = new Padding(0, 7, 0, 0),
             BackColor = Theme.Fond, ForeColor = Theme.Texte,
-        }, 1, 0);
+        });
+        if (libelleCase != null)
+        {
+            caseACocher = new CheckBox
+            {
+                Text = libelleCase, Checked = coche, AutoSize = true, Margin = new Padding(0, 14, 0, 0),
+                BackColor = Theme.Fond, ForeColor = Theme.Texte,
+            };
+            texte.Controls.Add(caseACocher);
+        }
+        contenu.Controls.Add(texte, 1, 0);
 
         // Boutons alignés à droite (colonne 0 extensible), dans l'ordre donné ; le premier est le bouton par défaut.
         var pied = new TableLayoutPanel
