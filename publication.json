@@ -1,0 +1,14 @@
+{
+  "nom": "Archiveur",
+  "version": { "fichier": "src\\Archiveur.cs", "regex": "AssemblyInformationalVersion\\(\"(\\d+\\.\\d+(?:\\.\\d+)?)\"\\)" },
+  "changelog": "CHANGELOG.md",
+  "controles": [],
+  "construction": [
+    "build.cmd"
+  ],
+  "fichiers": [
+    "Outils\\Archiveur.exe"
+  ],
+  "empreintes": false,
+  "titre": "Archiveur {numero}"
+}
