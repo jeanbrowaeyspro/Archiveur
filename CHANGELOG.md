@@ -1,6 +1,6 @@
 # Journal des versions
 
-## [1.8.1]
+## [1.9]
 
 - Case "Inclure les versions d'essai" (décochée par défaut) dans la fenêtre affichée par un double-clic sur Archiveur.exe. Cochée, la recherche de mise à jour propose aussi les versions d'essai.
 - Recherche de mise à jour : la version la plus haute publiée est retenue (comparaison indice par indice), sans cache.
